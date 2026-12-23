@@ -14,6 +14,7 @@ if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 const PUBLIC = path.join(import.meta.dirname, 'public');
 const YEAR = 365 * 86400;
 const SEARCH_ATTEMPTS = 4;
+const SHARE_CHANCE = 0.15; // how often NEXT serves a video someone else already rated
 const hash = promisify(scrypt);
 
 const db = new DatabaseSync(process.env.DB_PATH || 'data.db');
@@ -128,6 +129,10 @@ async function discover(user) {
 
   let video;
   let failure;
+  // Sometimes serve a video someone else already rated, so the shared list keeps growing.
+  const shared = Math.random() < SHARE_CHANCE ? sql(`SELECT ${VIDEO} FROM videos WHERE id IN (SELECT video_id FROM finds WHERE score IS NOT NULL)
+    AND id NOT IN (SELECT video_id FROM finds WHERE user_id = ?) ORDER BY random() LIMIT 20`).all(user.id) : [];
+  if (shared.length) video = choose(shared, recent);
   for (let attempt = 0; attempt < SEARCH_ATTEMPTS && !video; attempt++) {
     try {
       const results = await searchYouTube(attempt);
@@ -191,13 +196,19 @@ const routes = {
   },
 
   'POST /api/rate': (req, res, { id, score }) => {
-    const user = currentUser(req);
+    const user = ensureUser(req, res);
     if (!Number.isInteger(score) || score < 1 || score > 10) throw new HttpError(400, 'bad_score', 'Ratings go from 1 to 10.');
-    const saved = user && sql('UPDATE finds SET score = ?, rated_at = ? WHERE user_id = ? AND video_id = ?')
-      .run(score, Date.now(), user.id, String(id)).changes;
-    if (!saved) throw new HttpError(404, 'not_found', 'That one isn’t in your discoveries.');
+    if (!sql('SELECT 1 FROM videos WHERE id = ?').get(String(id))) throw new HttpError(404, 'not_found', 'That video isn’t one we know.');
+    sql(`INSERT INTO finds (user_id, video_id, found_at, score, rated_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT (user_id, video_id) DO UPDATE SET score = excluded.score, rated_at = excluded.rated_at`)
+      .run(user.id, String(id), Date.now(), score, Date.now());
     return profile(user);
   },
+
+  // Everyone's votes, averaged per video. Rated videos only.
+  'GET /api/tiers': () => sql(`SELECT ${VIDEO}, round(avg(score)) AS score, count(*) AS votes
+    FROM finds JOIN videos ON videos.id = video_id WHERE score IS NOT NULL
+    GROUP BY videos.id ORDER BY avg(score) DESC, votes DESC LIMIT 500`).all(),
 
   'POST /api/broken': (req, res, { id }) => {
     const user = currentUser(req);

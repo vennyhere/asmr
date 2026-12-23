@@ -115,8 +115,10 @@ async function discover(message = 'Looking for someone new…') {
 }
 
 async function revisit(id) {
-  const video = me.ratings.find((v) => v.id === id);
+  const own = me.ratings.find((v) => v.id === id);
+  const video = own ?? (await api('tiers')).find((v) => v.id === id);
   if (!video) return void (location.hash = '#/tiers');
+  if (!own) video.score = undefined; // the average is not your rating
   const mine = ++request;
   searching = false;
   setState('loading', 'Putting it back on…');
@@ -218,10 +220,11 @@ function tile(video) {
   return link;
 }
 
-function drawTiers() {
-  $('tiers-note').textContent = me.ratings.length ? 'Pick one to listen again or change its rating.' : 'Nothing here yet. Everything you rate lands in its tier.';
+async function drawTiers() {
+  const everyone = await api('tiers');
+  $('tiers-note').textContent = everyone.length ? 'Every vote from every player lands here, placed by its average. Pick one to listen again.' : 'Nothing here yet. The first vote starts the list.';
   $('tier-rows').replaceChildren(...SCORES.toReversed().map((score, i) => {
-    const videos = me.ratings.filter((v) => v.score === score);
+    const videos = everyone.filter((v) => v.score === score);
     const row = el('li', { className: videos.length ? 'tier' : 'tier empty' },
       el('h2', { textContent: score }, el('span', { textContent: TIERS[score] })),
       el('div', { className: 'tiles' }, ...videos.map((video) => {
@@ -277,7 +280,7 @@ function show(view) {
     else link.removeAttribute('aria-current');
   }
   if (view === 'home') $('collar-count').textContent = me.ratings.length || '?';
-  if (view === 'tiers') drawTiers();
+  if (view === 'tiers') drawTiers().catch((err) => { $('tiers-note').textContent = err.message; });
   if (view === 'stats') drawStats();
   if (view !== 'play') pausePlayer();
   scrollTo(0, 0);
