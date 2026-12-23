@@ -33,7 +33,7 @@ GitHub Pages only hosts static files, so it can't run the search or save ratings
 
 ## One vote each
 
-Each connection gets one vote per video. Rating the same video again from another browser or an incognito window on the same network saves to that person's own tiers but adds no points. Changing your own vote replaces it. The database stores a keyed hash, never the IP address.
+Each connection gets one vote per video. Rating the same video again from another browser or an incognito window on the same network saves to that person's own tiers but adds no points. Votes are final. The database stores a keyed hash, never the IP address.
 
 If the site sits behind a reverse proxy, set `IP_HEADER` to the header that carries the visitor's address (often `X-Real-IP`). Without it the server can't tell visitors apart by address, logs a warning, and only catches repeats per browser. Don't set it without a proxy, because visitors could then fake it.
 

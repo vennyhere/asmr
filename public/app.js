@@ -136,11 +136,16 @@ function light(score = 0) {
   for (const button of $('scores').children) button.classList.toggle('lit', Number(button.dataset.tier) <= score);
 }
 
+function lock(locked) {
+  for (const button of $('scores').children) button.disabled = locked;
+}
+
 function showScore(score) {
   $('play').classList.toggle('rated', Boolean(score));
   $('next').textContent = score ? 'NEXT' : 'Skip';
-  $('rate-label').textContent = score ? 'Changed your mind? Pick another number' : 'How was it?';
+  $('rate-label').textContent = score ? 'Your rating' : 'How was it? Your vote is final';
   light(score);
+  lock(Boolean(score));
   for (const button of $('scores').children) button.setAttribute('aria-pressed', Number(button.dataset.tier) === score);
   $('medal').classList.remove('drop');
   $('verdict').dataset.tier = score ?? '';
@@ -156,9 +161,12 @@ async function rate(score) {
   if (!video) return;
   let rank;
   let counted;
+  lock(true); // a double click must not send a second vote
   try {
     ({ rank, counted, ...me } = await api('rate', { id: video.id, score }));
   } catch (err) {
+    if (video !== current) return;
+    lock(false);
     $('verdict').textContent = `Not saved. ${err.message}`;
     return;
   }
@@ -169,6 +177,7 @@ async function rate(score) {
   showScore(score);
   $('verdict').lastChild.textContent = counted ? ` Now #${rank} on the board.` : ' Saved to your tiers. Your connection already voted on this one, so no extra points.';
   celebrate(score, counted);
+  $('next').focus({ preventScroll: true }); // the numbers are locked now
 }
 
 // ---- Hearts ----
@@ -238,7 +247,7 @@ for (const score of SCORES) {
   button.style.setProperty('--i', score);
   button.setAttribute('aria-label', `${score}, ${TIERS[score].toLowerCase()}`);
   button.addEventListener('click', () => rate(score));
-  button.addEventListener('pointerenter', (event) => event.pointerType === 'mouse' && light(score));
+  button.addEventListener('pointerenter', (event) => event.pointerType === 'mouse' && !button.disabled && light(score));
   $('scores').append(button);
 }
 $('scores').addEventListener('pointerleave', () => light(current?.score));
@@ -303,7 +312,7 @@ async function drawTiers() {
   const wanted = list;
   for (const button of document.querySelectorAll('.switch button')) button.setAttribute('aria-pressed', button.dataset.list === wanted);
   let top = [];
-  let note = 'Everything you rated. Pick one to listen again or change your rating.';
+  let note = 'Everything you rated. Pick one to listen again.';
   if (wanted === 'top') {
     try {
       top = await api('top');

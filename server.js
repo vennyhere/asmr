@@ -242,11 +242,12 @@ const routes = {
     if (!sql('SELECT 1 FROM videos WHERE id = ?').get(String(id))) throw new HttpError(404, 'not_found', 'That video isn’t one we know.');
     const voter = voterOf(req, user);
     const spent = sql('SELECT 1 FROM finds WHERE video_id = ? AND voter = ? AND user_id <> ?').get(String(id), voter, user.id);
-    // Changing your own vote keeps its voter. A repeat from the same connection is saved without one, so it earns no points.
-    const { voter: counted } = sql(`INSERT INTO finds (user_id, video_id, found_at, score, rated_at, voter) VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT (user_id, video_id) DO UPDATE SET score = excluded.score, rated_at = excluded.rated_at, voter = coalesce(voter, excluded.voter)
-      RETURNING voter`).get(user.id, String(id), Date.now(), score, Date.now(), spent ? null : voter);
-    return { ...profile(user), counted: Boolean(counted), rank: sql(`SELECT rank FROM (${BOARD}) WHERE id = ?`).get(String(id)).rank };
+    // Votes are final. A repeat from the same connection is saved without a voter, so it earns no points.
+    const saved = sql(`INSERT INTO finds (user_id, video_id, found_at, score, rated_at, voter) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (user_id, video_id) DO UPDATE SET score = excluded.score, rated_at = excluded.rated_at, voter = excluded.voter
+      WHERE score IS NULL RETURNING voter`).get(user.id, String(id), Date.now(), score, Date.now(), spent ? null : voter);
+    if (!saved) throw new HttpError(409, 'voted', 'You already rated this one, and votes are final.');
+    return { ...profile(user), counted: Boolean(saved.voter), rank: sql(`SELECT rank FROM (${BOARD}) WHERE id = ?`).get(String(id)).rank };
   },
 
   'GET /api/top': () => sql(`${BOARD} ORDER BY rank LIMIT 100`).all(),

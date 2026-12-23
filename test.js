@@ -98,12 +98,13 @@ test('searches live every time and never repeats or shows filtered videos', asyn
   assert.equal((await me('next', {})).code, 'nothing'); // all rated, so nothing rather than a repeat
 });
 
-test('ratings can change, are validated, and belong to one person', async () => {
+test('ratings are final, are validated, and belong to one person', async () => {
   const me = browser();
   const { id } = await me('next', {});
   for (const score of [0, 11, 5.5, '7', null]) assert.equal((await me('rate', { id, score })).status, 400);
   await me('rate', { id, score: 3 });
-  assert.equal((await me('rate', { id, score: 9 })).ratings[0].score, 9);
+  assert.equal((await me('rate', { id, score: 9 })).status, 409);
+  assert.equal((await me('me')).ratings[0].score, 3);
   assert.equal((await me('me')).ratings.length, 1);
   assert.equal((await me('rate', { id: 'nope', score: 5 })).status, 404);
   const broken = await me('next', {});
@@ -116,8 +117,7 @@ test('every vote adds its score in points, and points decide the ranking', async
   const before = (await top()).find((v) => v.id === 'good0');
   const [ann, bea] = [browser(), browser()];
   await ann('rate', { id: 'good0', score: 10 });
-  await bea('rate', { id: 'good0', score: 2 });
-  const { rank } = await bea('rate', { id: 'good0', score: 9 }); // a changed vote replaces the old one
+  const { rank } = await bea('rate', { id: 'good0', score: 9 });
   const board = await top();
   const row = board.find((v) => v.id === 'good0');
   assert.equal(row.points, before.points + 19);
@@ -136,8 +136,6 @@ test('one connection gets one vote per video, even with a fresh browser', async 
   assert.equal(repeat.counted, false);
   assert.equal(repeat.ratings.length, 1); // still in their own tiers
   assert.equal(await points(), start + 10);
-  assert.equal((await first('rate', { id: 'good1', score: 4 })).counted, true);
-  assert.equal(await points(), start + 4);
   assert.equal((await browser('203.0.113.8')('rate', { id: 'good1', score: 1 })).counted, true);
   // IPv6 addresses change inside the same home network
   assert.equal((await browser('2001:db8:1:2::5')('rate', { id: 'good1', score: 1 })).counted, true);

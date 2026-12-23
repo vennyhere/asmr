@@ -120,11 +120,12 @@ body.lights-out .top:not(:hover, :focus-within) { opacity: .3; }
 .rate h3 { font: 400 1.35rem var(--display); margin-bottom: .8rem; }
 #scores { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; }
 #scores button { height: 3.25rem; border-radius: 8px; background: var(--blanket); font: 400 1.25rem var(--display); transition: background .25s, color .25s, transform .3s var(--ease); transition-delay: calc(var(--i) * 22ms); }
-#scores:has(button:hover) button { transition-delay: 0ms; }
+#scores:has(button:enabled:hover) button { transition-delay: 0ms; }
 #scores button.lit { background: var(--tier); color: var(--night); }
 #scores button.lit:is([data-tier="1"], [data-tier="2"], [data-tier="3"], [data-tier="4"]) { color: var(--milk); }
 #scores button[aria-pressed="true"] { transform: translateY(-5px); box-shadow: 0 5px 0 #120c10; }
-#scores button:hover { transform: translateY(-3px); }
+#scores button:disabled { cursor: default; }
+#scores button:enabled:hover { transform: translateY(-3px); }
 #verdict { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .75rem; min-height: 2.6rem; margin-top: .9rem; color: var(--dusk); }
 #verdict strong { font: 400 1.75rem/1.2 var(--display); color: var(--pink); }
 #medal { width: 7.5rem; overflow: visible; opacity: 0; transform-origin: 50% 0; }
