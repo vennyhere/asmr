@@ -1,6 +1,6 @@
 # Mommy ASMR Tierlist
 
-Press START, get a random English Mommy ASMR roleplay from YouTube, rate it 1 to 10, press NEXT. Every vote lands in one shared tier list that everyone sees.
+Press START, get a random English Mommy ASMR roleplay from YouTube, rate it 1 to 10, press NEXT. Every rating adds its score in points to a shared ranking (a 10 is 10 points, most points is #1), and lands in your own tier list.
 
 ## Run it
 
@@ -30,6 +30,12 @@ GitHub Pages only hosts static files, so it can't run the search or save ratings
 - If a video still won't play, the site skips it and finds another.
 
 **Daily limit.** YouTube's default quota allows roughly 100 searches a day, shared by all visitors. After that, NEXT uses videos that earlier live searches found in the last 30 days, until the quota resets. You can ask Google for more in Cloud Console.
+
+## One vote each
+
+Each connection gets one vote per video. Rating the same video again from another browser or an incognito window on the same network saves to that person's own tiers but adds no points. Changing your own vote replaces it. The database stores a keyed hash, never the IP address.
+
+If the site sits behind a reverse proxy, set `IP_HEADER` to the header that carries the visitor's address (often `X-Real-IP`). Without it the server can't tell visitors apart by address, logs a warning, and only catches repeats per browser. Don't set it without a proxy, because visitors could then fake it.
 
 ## Files
 

@@ -89,6 +89,7 @@ async function load(video, mine) {
   if (mine !== request) return;
   current = video;
   $('video-title').textContent = video.title;
+  $('glow').src = `https://i.ytimg.com/vi/${video.id}/mqdefault.jpg`;
   $('video-meta').textContent = `${video.channel}, ${length(video.duration)}`;
   showScore(video.score);
   setState('ready');
@@ -115,14 +116,13 @@ async function discover(message = 'Looking for someone new…') {
 }
 
 async function revisit(id) {
-  const own = me.ratings.find((v) => v.id === id);
-  const video = own ?? (await api('tiers')).find((v) => v.id === id);
-  if (!video) return void (location.hash = '#/tiers');
-  if (!own) video.score = undefined; // the average is not your rating
   const mine = ++request;
   searching = false;
   setState('loading', 'Putting it back on…');
   try {
+    const video = me.ratings.find((v) => v.id === id) ?? (await api('top')).find((v) => v.id === id);
+    if (mine !== request) return;
+    if (!video) return void (location.hash = '#/tiers');
     await load(video, mine);
   } catch (err) {
     if (mine === request) showError(err.message);
@@ -142,7 +142,8 @@ function showScore(score) {
   light(score);
   for (const button of $('scores').children) button.setAttribute('aria-pressed', Number(button.dataset.tier) === score);
   $('medal').classList.remove('drop');
-  $('verdict').replaceChildren(...(score ? [el('strong', { textContent: TIERS[score] }), ' Saved to your tier list.'] : []));
+  $('verdict').dataset.tier = score ?? '';
+  $('verdict').replaceChildren(...(score ? [el('strong', { textContent: TIERS[score] }), ' is your rating.'] : []));
   if (!score) return;
   $('medal').querySelector('text').textContent = score;
   $('medal').getBoundingClientRect(); // restart the animation
@@ -152,8 +153,10 @@ function showScore(score) {
 async function rate(score) {
   const video = current;
   if (!video) return;
+  let rank;
+  let counted;
   try {
-    me = await api('rate', { id: video.id, score });
+    ({ rank, counted, ...me } = await api('rate', { id: video.id, score }));
   } catch (err) {
     $('verdict').textContent = `Not saved. ${err.message}`;
     return;
@@ -163,25 +166,69 @@ async function rate(score) {
   landed = video.id;
   if (video !== current) return;
   showScore(score);
-  if (score === 10 && !calm.matches) petals();
+  $('verdict').lastChild.textContent = counted ? ` Now #${rank} on the board.` : ' Saved to your tiers. Your connection already voted on this one, so no extra points.';
+  celebrate(score, counted);
 }
 
-function petals() {
-  const box = $('medal').getBoundingClientRect();
-  for (let i = 0; i < 12; i++) {
-    const angle = (i / 12) * Math.PI * 2;
-    const heart = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    heart.setAttribute('viewBox', '0 0 100 100');
-    heart.setAttribute('class', 'petal');
-    heart.append(document.createElementNS('http://www.w3.org/2000/svg', 'use'));
-    heart.firstChild.setAttribute('href', '#heart');
-    const vars = { '--x': `${Math.cos(angle) * 95}px`, '--y': `${Math.sin(angle) * 95}px`, '--turn': `${Math.random() * 80 - 40}deg`, '--wait': `${150 + Math.random() * 120}ms` };
-    for (const [key, value] of Object.entries(vars)) heart.style.setProperty(key, value);
-    heart.style.left = `${box.left + scrollX + box.width / 2 - 9}px`;
-    heart.style.top = `${box.top + scrollY + box.height / 2}px`;
-    heart.addEventListener('animationend', () => heart.remove());
-    document.body.append(heart);
+// ---- Hearts ----
+
+function heart(className, vars) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  svg.setAttribute('class', className);
+  svg.append(document.createElementNS('http://www.w3.org/2000/svg', 'use'));
+  svg.firstChild.setAttribute('href', '#heart');
+  for (const [key, value] of Object.entries(vars)) svg.style.setProperty(key, value);
+  return svg;
+}
+const between = (low, high) => low + Math.random() * (high - low);
+
+/** Adds something that animates once and cleans up after itself. */
+function flash(node) {
+  node.addEventListener('animationend', () => node.remove());
+  document.body.append(node);
+}
+
+function burst(target, count, tier = 9) {
+  if (calm.matches) return;
+  const box = target.getBoundingClientRect();
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2 + between(-.2, .2);
+    const reach = between(60, 130);
+    const petal = heart('petal', {
+      '--x': `${Math.cos(angle) * reach}px`, '--y': `${Math.sin(angle) * reach - 30}px`, '--turn': `${between(-90, 90)}deg`, '--wait': `${between(0, 90)}ms`,
+      left: `${box.left + box.width / 2}px`, top: `${box.top + box.height / 2}px`, width: `${between(10, 24)}px`,
+    });
+    petal.dataset.tier = tier;
+    flash(petal);
   }
+}
+
+/** Bigger scores get a bigger show. Low ones get a shake. */
+function celebrate(score, counted) {
+  const button = $('scores').querySelector(`[data-tier="${score}"]`);
+  $('play').dataset.tier = score;
+  for (const name of ['hit', 'ouch']) $('play').classList.remove(name);
+  $('play').getBoundingClientRect(); // restart the animations
+  $('play').classList.add(score > 3 ? 'hit' : 'ouch');
+  if (calm.matches) return;
+  if (score > 3) burst(button, score * 2, score);
+  if (counted) {
+    const box = button.getBoundingClientRect();
+    const points = el('span', { className: 'points-up', textContent: `+${score}` });
+    points.style.left = `${box.left + box.width / 2}px`;
+    points.style.top = `${box.top}px`;
+    flash(points);
+  }
+  if (score === 10) {
+    for (let i = 0; i < 36; i++) {
+      flash(heart('rain', { left: `${between(0, 98)}vw`, width: `${between(12, 34)}px`, '--turn': `${between(-200, 200)}deg`, '--wait': `${between(0, 900)}ms`, '--fall': `${between(1.8, 3.2)}s` }));
+    }
+  }
+}
+
+for (let i = 0; i < 9; i++) {
+  $('drift').append(heart('', { left: `${i * 11 + between(0, 9)}%`, width: `${between(10, 26)}px`, '--turn': `${between(-60, 60)}deg`, '--wait': `${between(-30, 0)}s`, '--rise': `${between(22, 38)}s` }));
 }
 
 for (const score of SCORES) {
@@ -207,6 +254,7 @@ $('next').addEventListener('click', next);
 $('retry').addEventListener('click', next);
 $('start').addEventListener('submit', (event) => {
   event.preventDefault();
+  burst(event.submitter ?? event.target, 14);
   location.hash = '#/play';
 });
 
@@ -220,30 +268,81 @@ function tile(video) {
   return link;
 }
 
+function countUp(node, to) {
+  if (calm.matches) return void (node.textContent = to);
+  const start = performance.now();
+  requestAnimationFrame(function step(now) {
+    const part = Math.min(1, Math.max(0, now - start) / 1000);
+    node.textContent = Math.round(to * (1 - (1 - part) ** 3));
+    if (part < 1) requestAnimationFrame(step);
+  });
+}
+
+function boardItem(video, i) {
+  const points = el('strong');
+  countUp(points, video.points);
+  const link = tile(video);
+  mark(link, video);
+  link.append(el('small', { textContent: video.channel }));
+  const item = el('li', {}, link, el('div', { className: 'place' },
+    el('span', { className: 'rank', textContent: video.rank }),
+    el('span', { className: 'score' }, points, video.points === 1 ? ' point' : ' points'),
+    el('small', { textContent: video.votes === 1 ? '1 vote' : `${video.votes} votes` })));
+  item.style.setProperty('--i', i);
+  return item;
+}
+
+function mark(link, video) {
+  link.classList.toggle('current', video.id === current?.id);
+  link.classList.toggle('landed', video.id === landed && video.id !== current?.id);
+}
+
+let list = 'top';
 async function drawTiers() {
-  const everyone = await api('tiers');
-  $('tiers-note').textContent = everyone.length ? 'Every vote from every player lands here, placed by its average. Pick one to listen again.' : 'Nothing here yet. The first vote starts the list.';
-  $('tier-rows').replaceChildren(...SCORES.toReversed().map((score, i) => {
-    const videos = everyone.filter((v) => v.score === score);
-    const row = el('li', { className: videos.length ? 'tier' : 'tier empty' },
-      el('h2', { textContent: score }, el('span', { textContent: TIERS[score] })),
-      el('div', { className: 'tiles' }, ...videos.map((video) => {
-        const link = tile(video);
-        link.classList.toggle('current', video.id === current?.id);
-        link.classList.toggle('landed', video.id === landed && video.id !== current?.id);
-        return link;
-      })));
-    row.dataset.tier = score;
-    row.style.setProperty('--i', i);
-    return row;
-  }));
+  const wanted = list;
+  for (const button of document.querySelectorAll('.switch button')) button.setAttribute('aria-pressed', button.dataset.list === wanted);
+  let top = [];
+  let note = 'Everything you rated, sorted by your own scores.';
+  if (wanted === 'top') {
+    try {
+      top = await api('top');
+      note = top.length ? 'A vote is worth its score, so a 10 adds 10 points. Most points wins.' : 'Nobody is on the board yet. Your first rating takes #1.';
+    } catch (err) {
+      note = err.message;
+    }
+    if (list !== wanted) return; // switched while loading
+  }
+  $('tiers-note').textContent = note;
+  $('podium').replaceChildren(...top.slice(0, 3).map(boardItem));
+  $('ranks').replaceChildren(...top.slice(3).map(boardItem));
+  $('tier-rows').replaceChildren(...(wanted === 'mine' ? SCORES.toReversed().map(tierRow) : []));
   landed = null;
 }
-$('tier-rows').addEventListener('click', (event) => {
+
+function tierRow(score, i) {
+  const videos = me.ratings.filter((v) => v.score === score);
+  const row = el('li', { className: videos.length ? 'tier' : 'tier empty' },
+    el('h2', { textContent: score }, el('span', { textContent: TIERS[score] })),
+    el('div', { className: 'tiles' }, ...videos.map((video) => {
+      const link = tile(video);
+      mark(link, video);
+      return link;
+    })));
+  row.dataset.tier = score;
+  row.style.setProperty('--i', i);
+  return row;
+}
+
+$('tiers').addEventListener('click', (event) => {
+  const button = event.target.closest('.switch button');
+  if (button) {
+    list = button.dataset.list;
+    drawTiers();
+  }
   const link = event.target.closest('.tile');
   if (!link) return;
   // Marks the thumbnail that grows into the player.
-  document.querySelector('.tile.current')?.classList.remove('current');
+  document.querySelector('#tiers .tile.current')?.classList.remove('current');
   link.classList.add('current');
 });
 
@@ -280,7 +379,7 @@ function show(view) {
     else link.removeAttribute('aria-current');
   }
   if (view === 'home') $('collar-count').textContent = me.ratings.length || '?';
-  if (view === 'tiers') drawTiers().catch((err) => { $('tiers-note').textContent = err.message; });
+  if (view === 'tiers') drawTiers();
   if (view === 'stats') drawStats();
   if (view !== 'play') pausePlayer();
   scrollTo(0, 0);

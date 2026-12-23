@@ -25,7 +25,7 @@
   <main>
     <section id="home" class="view" aria-labelledby="home-title">
       <div class="intro">
-        <h1 id="home-title">Mommy ASMR Tierlist</h1>
+        <h1 id="home-title"><span>Mommy</span> <span>ASMR</span> <span>Tierlist</span></h1>
         <p class="lede">Somewhere on YouTube there’s a perfect 10. Press start, listen to whoever turns up, and rate them.</p>
         <form id="start">
           <fieldset class="modes">
@@ -50,6 +50,7 @@
     </section>
 
     <section id="play" class="view" data-state="loading" aria-label="Now playing" hidden>
+      <img id="glow" alt="">
       <div class="screen">
         <div id="player"></div>
         <div class="cover" role="status">
@@ -80,7 +81,15 @@
     </section>
 
     <section id="tiers" class="view" aria-labelledby="tiers-title" hidden>
-      <div class="heading"><h1 id="tiers-title">Everyone’s tier list</h1><p id="tiers-note"></p></div>
+      <div class="heading"><h1 id="tiers-title">Tier list</h1>
+        <div class="switch" role="group" aria-label="Which list">
+          <button type="button" data-list="top" aria-pressed="true">Top ASMR</button>
+          <button type="button" data-list="mine" aria-pressed="false">My tiers</button>
+        </div>
+      </div>
+      <p id="tiers-note"></p>
+      <ol id="podium"></ol>
+      <ol id="ranks" start="4"></ol>
       <ol id="tier-rows"></ol>
     </section>
 
@@ -97,6 +106,8 @@
       </div>
     </section>
   </main>
+
+  <div id="drift" aria-hidden="true"></div>
 
   <dialog id="account-dialog" aria-labelledby="account-title">
     <form id="account-form">

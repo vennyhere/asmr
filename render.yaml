@@ -16,5 +16,7 @@ services:
         value: "22"
       - key: DB_PATH
         value: /var/data/data.db
+      - key: IP_HEADER
+        value: cf-connecting-ip
       - key: YOUTUBE_API_KEY
         sync: false

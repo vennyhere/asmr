@@ -1,7 +1,8 @@
 import http from 'node:http';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto';
+import { BlockList, isIP } from 'node:net';
+import { randomBytes, createHash, createHmac, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -38,7 +39,18 @@ db.exec(`
     score INTEGER CHECK (score BETWEEN 1 AND 10), rated_at INTEGER,
     PRIMARY KEY (user_id, video_id)
   );
+  CREATE TABLE IF NOT EXISTS secret (value TEXT NOT NULL);
 `);
+// voter marks the ratings that earn points. Older databases don't have it, and all their ratings count.
+if (!db.prepare('PRAGMA table_info(finds)').all().some((column) => column.name === 'voter')) {
+  db.exec(`BEGIN;
+    ALTER TABLE finds ADD COLUMN voter TEXT;
+    UPDATE finds SET voter = 'user:' || user_id WHERE score IS NOT NULL;
+    CREATE UNIQUE INDEX one_vote ON finds (video_id, voter);
+    COMMIT;`);
+}
+db.prepare('INSERT INTO secret SELECT ? WHERE NOT EXISTS (SELECT 1 FROM secret)').run(randomBytes(32).toString('hex'));
+const SECRET = db.prepare('SELECT value FROM secret').get().value;
 
 const statements = {};
 const sql = (text) => (statements[text] ??= db.prepare(text));
@@ -103,6 +115,30 @@ function credentials({ name, password }) {
     throw new HttpError(400, 'bad_password', 'Passwords need at least 8 characters.');
   }
   return { name, password };
+}
+
+const INTERNAL = new BlockList();
+for (const [net, bits] of [['10.0.0.0', 8], ['172.16.0.0', 12], ['192.168.0.0', 16], ['127.0.0.0', 8], ['100.64.0.0', 10]]) INTERNAL.addSubnet(net, bits);
+INTERNAL.addAddress('::1', 'ipv6');
+INTERNAL.addSubnet('fc00::', 7, 'ipv6');
+
+/** Same connection, same voter. Stored as a keyed hash so the database never holds an IP address. */
+let warned = false;
+function voterOf(req, user) {
+  const header = process.env.IP_HEADER && req.headers[process.env.IP_HEADER.toLowerCase()];
+  let ip = (header || req.socket.remoteAddress || '').split(',').at(-1).trim().replace(/^::ffff:(?=\d+\.)/, '');
+  if (!isIP(ip) || INTERNAL.check(ip, isIP(ip) === 6 ? 'ipv6' : 'ipv4')) {
+    // A proxy is hiding the real address. Treating everyone as one voter would freeze the board, so go by profile.
+    if (!warned) console.warn('Visitors’ real IP addresses are hidden by a proxy, so repeat votes are only caught per browser. See IP_HEADER in the README.');
+    warned = true;
+    return `user:${user.id}`;
+  }
+  if (isIP(ip) === 6) {
+    // One home gets a whole /64 block, so only the first half identifies it.
+    const [head, tail] = ip.split('::').map((half) => half.split(':').filter(Boolean));
+    ip = (tail ? [...head, ...Array(8 - head.length - tail.length).fill('0'), ...tail] : head).slice(0, 4).map((part) => parseInt(part, 16)).join(':');
+  }
+  return createHmac('sha256', SECRET).update(ip).digest('hex');
 }
 
 // shortcut: limits live in memory, move them to the database if this ever runs on several servers.
@@ -180,6 +216,11 @@ function profile(user) {
   };
 }
 
+// Every vote is worth its score in points. On equal points, the better average goes first, then the older find.
+const BOARD = `SELECT ${VIDEO}, sum(score) AS points, count(*) AS votes,
+  row_number() OVER (ORDER BY sum(score) DESC, count(*), min(found_at), videos.id) AS rank
+  FROM finds JOIN videos ON videos.id = video_id WHERE voter IS NOT NULL GROUP BY videos.id`;
+
 // ---- Routes ----
 
 const routes = {
@@ -199,16 +240,16 @@ const routes = {
     const user = ensureUser(req, res);
     if (!Number.isInteger(score) || score < 1 || score > 10) throw new HttpError(400, 'bad_score', 'Ratings go from 1 to 10.');
     if (!sql('SELECT 1 FROM videos WHERE id = ?').get(String(id))) throw new HttpError(404, 'not_found', 'That video isn’t one we know.');
-    sql(`INSERT INTO finds (user_id, video_id, found_at, score, rated_at) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT (user_id, video_id) DO UPDATE SET score = excluded.score, rated_at = excluded.rated_at`)
-      .run(user.id, String(id), Date.now(), score, Date.now());
-    return profile(user);
+    const voter = voterOf(req, user);
+    const spent = sql('SELECT 1 FROM finds WHERE video_id = ? AND voter = ? AND user_id <> ?').get(String(id), voter, user.id);
+    // Changing your own vote keeps its voter. A repeat from the same connection is saved without one, so it earns no points.
+    const { voter: counted } = sql(`INSERT INTO finds (user_id, video_id, found_at, score, rated_at, voter) VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT (user_id, video_id) DO UPDATE SET score = excluded.score, rated_at = excluded.rated_at, voter = coalesce(voter, excluded.voter)
+      RETURNING voter`).get(user.id, String(id), Date.now(), score, Date.now(), spent ? null : voter);
+    return { ...profile(user), counted: Boolean(counted), rank: sql(`SELECT rank FROM (${BOARD}) WHERE id = ?`).get(String(id)).rank };
   },
 
-  // Everyone's votes, averaged per video. Rated videos only.
-  'GET /api/tiers': () => sql(`SELECT ${VIDEO}, round(avg(score)) AS score, count(*) AS votes
-    FROM finds JOIN videos ON videos.id = video_id WHERE score IS NOT NULL
-    GROUP BY videos.id ORDER BY avg(score) DESC, votes DESC LIMIT 500`).all(),
+  'GET /api/top': () => sql(`${BOARD} ORDER BY rank LIMIT 100`).all(),
 
   'POST /api/broken': (req, res, { id }) => {
     const user = currentUser(req);
@@ -239,8 +280,9 @@ const routes = {
     if (guest && !guest.name) {
       // Bring along what they rated before signing in; ratings already on the account win.
       transaction(() => {
-        sql(`INSERT INTO finds SELECT ?, video_id, found_at, broken, score, rated_at FROM finds WHERE user_id = ?
-          ON CONFLICT DO UPDATE SET score = excluded.score, rated_at = excluded.rated_at WHERE finds.score IS NULL`).run(account.id, guest.id);
+        sql(`DELETE FROM finds WHERE user_id = ? AND score IS NULL
+          AND video_id IN (SELECT video_id FROM finds WHERE user_id = ? AND score IS NOT NULL)`).run(account.id, guest.id);
+        sql('UPDATE OR IGNORE finds SET user_id = ? WHERE user_id = ?').run(account.id, guest.id);
         sql('DELETE FROM users WHERE id = ?').run(guest.id);
       });
     }

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 process.env.DB_PATH = ':memory:';
 process.env.PORT = '0';
 process.env.YOUTUBE_API_KEY = 'test-key';
+process.env.IP_HEADER = 'X-Real-IP';
 
 // A stand-in for YouTube: every search finds the same 30 good videos plus ones that must be filtered out.
 const good = Array.from({ length: 30 }, (_, i) => ({ id: `good${i}`, title: `Mommy gives you head pats ${i} [F4M]`, channel: `c${i % 10}` }));
@@ -43,11 +44,11 @@ const { isMommyAsmr, choose } = await import('./discover.js');
 await new Promise((resolve) => (server.listening ? resolve() : server.once('listening', resolve)));
 test.after(() => server.close());
 
-function browser() {
+function browser(ip = '') {
   let cookie = '';
   return async (path, body) => {
     const res = await fetch(`http://localhost:${server.address().port}/api/${path}`, {
-      headers: { cookie, ...(body && { 'Content-Type': 'application/json' }) }, ...(body && { method: 'POST', body: JSON.stringify(body) }),
+      headers: { cookie, 'X-Real-IP': ip, ...(body && { 'Content-Type': 'application/json' }) }, ...(body && { method: 'POST', body: JSON.stringify(body) }),
     });
     const set = res.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0];
@@ -110,14 +111,49 @@ test('ratings can change, are validated, and belong to one person', async () => 
   assert.equal((await me('me')).discoveries, 1);
 });
 
-test('a vote lands on the shared tier list, and every player adds to the same row', async () => {
-  const tiersNow = async () => (await (await fetch(`http://localhost:${server.address().port}/api/tiers`)).json()).find((v) => v.id === 'good0');
-  const before = (await tiersNow())?.votes ?? 0;
-  await browser()('rate', { id: 'good0', score: 9 });
-  await browser()('rate', { id: 'good0', score: 5 });
-  const row = await tiersNow();
-  assert.equal(row.votes, before + 2);
-  assert.ok(row.score >= 1 && row.score <= 10);
+test('every vote adds its score in points, and points decide the ranking', async () => {
+  const top = async () => Object.values(await browser()('top')).filter((v) => v.id);
+  const before = (await top()).find((v) => v.id === 'good0');
+  const [ann, bea] = [browser(), browser()];
+  await ann('rate', { id: 'good0', score: 10 });
+  await bea('rate', { id: 'good0', score: 2 });
+  const { rank } = await bea('rate', { id: 'good0', score: 9 }); // a changed vote replaces the old one
+  const board = await top();
+  const row = board.find((v) => v.id === 'good0');
+  assert.equal(row.points, before.points + 19);
+  assert.equal(row.votes, before.votes + 2);
+  assert.equal(rank, 1);
+  assert.deepEqual(board.map((v) => v.rank), board.map((_, i) => i + 1));
+  assert.deepEqual(board.map((v) => v.points), board.map((v) => v.points).sort((a, b) => b - a));
+});
+
+test('one connection gets one vote per video, even with a fresh browser', async () => {
+  const points = async () => Object.values(await browser()('top')).find((v) => v.id === 'good1').points;
+  const start = await points();
+  const first = browser('203.0.113.7');
+  assert.equal((await first('rate', { id: 'good1', score: 10 })).counted, true);
+  const repeat = await browser('203.0.113.7')('rate', { id: 'good1', score: 10 });
+  assert.equal(repeat.counted, false);
+  assert.equal(repeat.ratings.length, 1); // still in their own tiers
+  assert.equal(await points(), start + 10);
+  assert.equal((await first('rate', { id: 'good1', score: 4 })).counted, true);
+  assert.equal(await points(), start + 4);
+  assert.equal((await browser('203.0.113.8')('rate', { id: 'good1', score: 1 })).counted, true);
+  // IPv6 addresses change inside the same home network
+  assert.equal((await browser('2001:db8:1:2::5')('rate', { id: 'good1', score: 1 })).counted, true);
+  assert.equal((await browser('2001:db8:1:2:aaaa:bbbb:cccc:dddd')('rate', { id: 'good1', score: 1 })).counted, false);
+  assert.equal((await browser('2001:db8:1:3::5')('rate', { id: 'good1', score: 1 })).counted, true);
+});
+
+test('signing in moves guest votes over without adding points', async () => {
+  const total = async () => Object.values(await browser()('top')).reduce((sum, v) => sum + (v.points ?? 0), 0);
+  await browser('203.0.113.20')('register', { name: 'mover', password: 'headpats1' });
+  const guest = browser('203.0.113.21');
+  await guest('rate', { id: 'good2', score: 6 });
+  const before = await total();
+  const account = await guest('login', { name: 'mover', password: 'headpats1' });
+  assert.deepEqual(account.ratings.map((v) => [v.id, v.score]), [['good2', 6]]);
+  assert.equal(await total(), before);
 });
 
 test('a profile follows you to another browser and keeps guest ratings', async () => {
