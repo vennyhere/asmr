@@ -1,10 +1,15 @@
 import http from 'node:http';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { randomBytes, createHash, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { searchYouTube, choose } from './discover.js';
+
+// Read here, not by npm start, because some hosts run server.js directly. Real environment variables win.
+const ENV_FILE = path.join(import.meta.dirname, '.env');
+if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
 const PUBLIC = path.join(import.meta.dirname, 'public');
 const YEAR = 365 * 86400;

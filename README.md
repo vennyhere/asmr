@@ -18,7 +18,7 @@ GitHub Pages only hosts static files, so it can't run the search or save ratings
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/vennyhere/asmr)
 
-`render.yaml` sets everything up and asks for your YouTube key. It uses a paid plan, because the free one has no disk and would lose everyone's ratings. On any other host, run `npm start`, set `YOUTUBE_API_KEY`, and point `DB_PATH` at a file on a persistent disk.
+`render.yaml` sets everything up and asks for your YouTube key. It uses a paid plan, because the free one has no disk and would lose everyone's ratings. On any other host, run `server.js` with Node, set `YOUTUBE_API_KEY` and `PORT`, and point `DB_PATH` at a file on a persistent disk. If the host has no page for variables, put them in a `.env` file next to `server.js`.
 
 ## How discovery works
 
