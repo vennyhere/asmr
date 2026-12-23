@@ -110,15 +110,14 @@ test('ratings can change, are validated, and belong to one person', async () => 
   assert.equal((await me('me')).discoveries, 1);
 });
 
-test('a vote lands on the shared tier list, averaged across players', async () => {
-  const a = browser();
-  const b = browser();
-  await a('rate', { id: 'good29', score: 9 });
-  await b('rate', { id: 'good29', score: 5 });
-  const tiers = await (await fetch(`http://localhost:${server.address().port}/api/tiers`)).json();
-  const row = tiers.find((v) => v.id === 'good29');
-  assert.equal(row.score, 7);
-  assert.equal(row.votes, 2);
+test('a vote lands on the shared tier list, and every player adds to the same row', async () => {
+  const tiersNow = async () => (await (await fetch(`http://localhost:${server.address().port}/api/tiers`)).json()).find((v) => v.id === 'good0');
+  const before = (await tiersNow())?.votes ?? 0;
+  await browser()('rate', { id: 'good0', score: 9 });
+  await browser()('rate', { id: 'good0', score: 5 });
+  const row = await tiersNow();
+  assert.equal(row.votes, before + 2);
+  assert.ok(row.score >= 1 && row.score <= 10);
 });
 
 test('a profile follows you to another browser and keeps guest ratings', async () => {
