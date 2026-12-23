@@ -139,6 +139,7 @@ function light(score = 0) {
 function showScore(score) {
   $('play').classList.toggle('rated', Boolean(score));
   $('next').textContent = score ? 'NEXT' : 'Skip';
+  $('rate-label').textContent = score ? 'Changed your mind? Pick another number' : 'How was it?';
   light(score);
   for (const button of $('scores').children) button.setAttribute('aria-pressed', Number(button.dataset.tier) === score);
   $('medal').classList.remove('drop');
@@ -302,7 +303,7 @@ async function drawTiers() {
   const wanted = list;
   for (const button of document.querySelectorAll('.switch button')) button.setAttribute('aria-pressed', button.dataset.list === wanted);
   let top = [];
-  let note = 'Everything you rated, sorted by your own scores.';
+  let note = 'Everything you rated. Pick one to listen again or change your rating.';
   if (wanted === 'top') {
     try {
       top = await api('top');
