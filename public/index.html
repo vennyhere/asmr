@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mommy ASMR Tierlist</title>
+  <meta name="description" content="Press start, get a random Mommy ASMR roleplay, rate it, and build your own tier list.">
+  <meta name="theme-color" content="#1b1418">
+  <link rel="icon" href="/favicon.svg">
+  <link rel="preload" href="/fonts/yeseva-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="#/"><svg viewBox="0 0 100 100" aria-hidden="true"><use href="#heart"/></svg>Mommy ASMR Tierlist</a>
+    <nav aria-label="Main">
+      <a href="#/play">Play</a>
+      <a href="#/tiers">Tier list</a>
+      <a href="#/stats">Stats</a>
+      <button id="account" type="button">Sign in</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="home" class="view" aria-labelledby="home-title">
+      <div class="intro">
+        <h1 id="home-title">Mommy ASMR Tierlist</h1>
+        <p class="lede">Somewhere on YouTube there’s a perfect 10. Press start, listen to whoever turns up, and rate them.</p>
+        <form id="start">
+          <fieldset class="modes">
+            <legend>Gamemode</legend>
+            <label><input type="radio" name="mode" value="normal" checked><span class="mode-name">Normal ASMR</span><span class="mode-note">Random English roleplays</span></label>
+            <label class="locked"><input type="radio" name="mode" value="secret" disabled><span class="mode-name">???</span><span class="mode-note">Coming soon</span></label>
+          </fieldset>
+          <button class="primary big" type="submit">START</button>
+        </form>
+      </div>
+      <svg class="collar" viewBox="0 0 400 330" aria-hidden="true">
+        <path class="strap-edge" d="M14 20Q200 220 386 20"/>
+        <path class="strap" d="M14 20Q200 220 386 20"/>
+        <path class="stitch" d="M14 20Q200 220 386 20"/>
+        <path class="strap-mid" d="M14 20Q200 220 386 20"/>
+        <g class="swing">
+          <circle class="ring" cx="200" cy="153" r="17"/>
+          <g transform="translate(135 160) scale(1.3)"><use href="#heart" class="tag-heart"/><use href="#heart" class="tag-rim" transform="translate(6 5.5) scale(.88)"/></g>
+          <text id="collar-count" x="200" y="226">?</text>
+        </g>
+      </svg>
+    </section>
+
+    <section id="play" class="view" data-state="loading" aria-label="Now playing" hidden>
+      <div class="screen">
+        <div id="player"></div>
+        <div class="cover" role="status">
+          <svg class="waiting" viewBox="0 0 100 100" aria-hidden="true"><use href="#heart"/></svg>
+          <p id="cover-text"></p>
+          <button id="retry" class="primary" type="button">Try again</button>
+        </div>
+      </div>
+      <div class="below">
+        <div class="about">
+          <h2 id="video-title"></h2>
+          <p id="video-meta"></p>
+        </div>
+        <button id="next" class="primary" type="button">Skip</button>
+      </div>
+      <div class="rate">
+        <div class="rate-main">
+          <h3 id="rate-label">How was it?</h3>
+          <div id="scores" role="group" aria-labelledby="rate-label"></div>
+          <p id="verdict" role="status"></p>
+        </div>
+        <svg id="medal" viewBox="0 0 120 138" aria-hidden="true">
+          <circle class="ring" cx="60" cy="14" r="10"/>
+          <g transform="translate(10 20) scale(1.0)"><use href="#heart" class="tag-heart"/><use href="#heart" class="tag-rim" transform="translate(6 5.5) scale(.88)"/></g>
+          <text x="60" y="76"></text>
+        </svg>
+      </div>
+    </section>
+
+    <section id="tiers" class="view" aria-labelledby="tiers-title" hidden>
+      <div class="heading"><h1 id="tiers-title">Your tier list</h1><p id="tiers-note"></p></div>
+      <ol id="tier-rows"></ol>
+    </section>
+
+    <section id="stats" class="view" aria-labelledby="stats-title" hidden>
+      <div class="heading"><h1 id="stats-title">Your stats</h1></div>
+      <dl class="numbers">
+        <div><dt>Rated</dt><dd id="stat-rated"></dd></div>
+        <div><dt>Average rating</dt><dd id="stat-average"></dd></div>
+        <div><dt>Discoveries</dt><dd id="stat-found"></dd></div>
+      </dl>
+      <div class="stats-lower">
+        <div><h2>How you rate</h2><ol id="chart"></ol></div>
+        <div id="extremes"></div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="account-dialog" aria-labelledby="account-title">
+    <form id="account-form">
+      <h2 id="account-title"></h2>
+      <p id="account-text"></p>
+      <div id="account-fields">
+        <label>Name <input name="name" autocomplete="username" required minlength="3" maxlength="20" autocapitalize="none" spellcheck="false"></label>
+        <label>Password <input name="password" type="password" required minlength="8" maxlength="200"></label>
+      </div>
+      <p id="account-error" role="alert"></p>
+      <button class="primary" type="submit"></button>
+      <button id="account-switch" class="link" type="button"></button>
+      <button id="account-close" class="link" type="button">Close</button>
+    </form>
+  </dialog>
+
+  <svg width="0" height="0" class="defs" aria-hidden="true"><defs>
+    <path id="heart" d="M50 92C20 68 6 52 6 34 6 18 18 8 31 8c9 0 16 5 19 13C53 13 60 8 69 8c13 0 25 10 25 26 0 18-14 34-44 58Z"/>
+  </defs></svg>
+  <noscript>This game needs JavaScript to play videos.</noscript>
+</body>
+</html>
