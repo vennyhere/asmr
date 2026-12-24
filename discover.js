@@ -85,7 +85,9 @@ async function youtube(path, params) {
   });
   if (res.ok) return res.json();
   const body = await res.json().catch(() => ({}));
-  throw new Error(`YouTube ${path} ${res.status}: ${body.error?.message ?? 'no details'}`);
+  const error = new Error(`YouTube ${path} ${res.status}: ${body.error?.message ?? 'no details'}`);
+  error.quota = res.status === 429 || body.error?.errors?.[0]?.reason === 'quotaExceeded';
+  throw error;
 }
 
 const seconds = (iso) => {

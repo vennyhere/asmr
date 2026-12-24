@@ -15,6 +15,10 @@ if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 const PUBLIC = path.join(import.meta.dirname, 'public');
 const YEAR = 365 * 86400;
 const SEARCH_ATTEMPTS = 4;
+// YouTube allows about 100 searches a day for the whole site, and one search finds many videos.
+const SEARCH_EVERY = 20 * 60_000;
+const LOW_POOL = 10; // search sooner when someone is running out of new videos
+const QUOTA_PAUSE = 60 * 60_000;
 const SHARE_CHANCE = 0.15; // how often NEXT serves a video someone else already rated
 const hash = promisify(scrypt);
 
@@ -155,6 +159,9 @@ function limit(key, max, ms) {
 
 const VIDEO = 'videos.id, title, channel, channel_id AS channelId, duration';
 
+let lastSearch = 0;
+let pausedUntil = 0;
+
 async function discover(user) {
   if (!process.env.YOUTUBE_API_KEY) {
     throw new HttpError(503, 'no_key', 'This site has no YouTube API key yet, so it can’t search. The README explains how to add one.');
@@ -169,7 +176,13 @@ async function discover(user) {
   const shared = Math.random() < SHARE_CHANCE ? sql(`SELECT ${VIDEO} FROM videos WHERE id IN (SELECT video_id FROM finds WHERE score IS NOT NULL)
     AND id NOT IN (SELECT video_id FROM finds WHERE user_id = ?) ORDER BY random() LIMIT 20`).all(user.id) : [];
   if (shared.length) video = choose(shared, recent);
-  for (let attempt = 0; attempt < SEARCH_ATTEMPTS && !video; attempt++) {
+  // What live searches turned up in the last 30 days that this person hasn't had yet.
+  const pool = sql(`SELECT ${VIDEO} FROM videos WHERE fetched_at > ?
+    AND id NOT IN (SELECT video_id FROM finds WHERE user_id = ?)`).all(Date.now() - 30 * 864e5, user.id);
+  const wanted = pool.length < LOW_POOL || Date.now() - lastSearch > SEARCH_EVERY;
+  const attempts = !wanted || Date.now() < pausedUntil ? 0 : pool.length ? 1 : SEARCH_ATTEMPTS;
+  for (let attempt = 0; attempt < attempts && !video; attempt++) {
+    lastSearch = Date.now();
     try {
       const results = await searchYouTube(attempt);
       transaction(() => {
@@ -183,21 +196,20 @@ async function discover(user) {
       if (unseen.length) video = choose(unseen, recent);
     } catch (err) {
       failure = err;
+      if (err.quota) pausedUntil = Date.now() + QUOTA_PAUSE;
       console.error(err.message);
       break;
     }
   }
-  // Out of quota or out of luck: use what earlier live searches turned up in the last 30 days, then unrated repeats.
   if (!video) {
-    const pool = sql(`SELECT ${VIDEO} FROM videos WHERE fetched_at > ?
-      AND id NOT IN (SELECT video_id FROM finds WHERE user_id = ?)`).all(Date.now() - 30 * 864e5, user.id);
+    // Nothing new left at all: bring back something they skipped.
     const skipped = pool.length ? pool : sql(`SELECT ${VIDEO} FROM finds JOIN videos ON videos.id = video_id
       WHERE user_id = ? AND score IS NULL AND NOT broken`).all(user.id);
     if (skipped.length) video = choose(skipped, recent);
   }
   if (!video) {
-    throw failure
-      ? new HttpError(503, 'youtube_down', 'YouTube isn’t answering searches right now. The daily limit may be used up, so try again later.')
+    throw failure || Date.now() < pausedUntil
+      ? new HttpError(503, 'youtube_down', 'You’ve heard everything found so far, and YouTube’s daily search limit is used up. New ones come after midnight Pacific time.')
       : new HttpError(404, 'nothing', 'Nothing new turned up that time. Try once more.');
   }
   sql('INSERT INTO finds (user_id, video_id, found_at) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET found_at = excluded.found_at')

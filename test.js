@@ -18,12 +18,16 @@ const bad = [
 const catalogue = [...good, ...bad];
 const searches = [];
 let quotaGone = false;
+let refused = 0;
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, options) => {
   const { hostname, pathname, searchParams } = new URL(url);
   if (hostname !== 'www.googleapis.com') return realFetch(url, options);
   assert.equal(options.headers['X-Goog-Api-Key'], 'test-key');
-  if (quotaGone) return Response.json({ error: { message: 'quotaExceeded' } }, { status: 403 });
+  if (quotaGone) {
+    refused++;
+    return Response.json({ error: { message: 'Quota exceeded' } }, { status: 429 });
+  }
   if (pathname.endsWith('/search')) {
     searches.push(searchParams.get('q'));
     return Response.json({ items: catalogue.map((v) => ({ id: { videoId: v.id } })) });
@@ -81,7 +85,7 @@ test('prefers creators you have not just heard', () => {
   assert.equal(choose([videos[0]], ['a']).id, 1);
 });
 
-test('searches live every time and never repeats or shows filtered videos', async () => {
+test('never repeats or shows filtered videos, and saves searches', async () => {
   const me = browser();
   const before = searches.length;
   const seen = new Set();
@@ -93,8 +97,9 @@ test('searches live every time and never repeats or shows filtered videos', asyn
     seen.add(video.id);
     await me('rate', { id: video.id, score: (i % 10) + 1 });
   }
-  assert.equal(searches.length - before, 30);
-  assert.ok(new Set(searches).size > 20);
+  const used = searches.length - before;
+  assert.ok(used >= 2 && used <= 12, `${used} searches`); // one to start, then only while running low
+  assert.ok(new Set(searches).size > 1);
   assert.equal((await me('next', {})).code, 'nothing'); // all rated, so nothing rather than a repeat
 });
 
@@ -172,10 +177,22 @@ test('a profile follows you to another browser and keeps guest ratings', async (
   assert.equal((await laptop('me')).ratings.length, 2);
 });
 
-test('keeps going on earlier finds when the YouTube quota runs out', async () => {
+test('a crowd of new players shares one search', async () => {
+  const before = searches.length;
+  for (let i = 0; i < 25; i++) assert.ok((await browser()('next', {})).id.startsWith('good'));
+  assert.equal(searches.length, before);
+});
+
+test('keeps going on earlier finds when the quota runs out, and stops asking YouTube', async () => {
   quotaGone = true;
   const me = browser();
-  assert.ok((await me('next', {})).id.startsWith('good'));
+  for (let i = 0; i < 30; i++) {
+    const { id } = await me('next', {});
+    assert.ok(id.startsWith('good'));
+    await me('rate', { id, score: 5 });
+  }
+  assert.equal((await me('next', {})).code, 'youtube_down');
+  assert.equal(refused, 1);
   quotaGone = false;
 });
 

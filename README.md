@@ -22,14 +22,15 @@ GitHub Pages only hosts static files, so it can't run the search or save ratings
 
 ## How discovery works
 
-- Every START and NEXT builds a random search phrase, sort order, length and time period, and searches YouTube live. There is no list of videos in the code.
+- The site searches YouTube live with a random phrase, sort order, length and time period. There is no list of videos in the code.
+- One search finds many videos, so NEXT picks at random from everything live searches found in the last 30 days that you haven't had. A new search runs every 20 minutes while people play, or sooner when you're running out.
 - Each result's full details are checked in `discover.js`: a Mommy, femdom or matching girlfriend theme, signs that it's a roleplay, English audio, embeddable, public, not age-restricted and not a Short. Age regression, family roleplay and anything childlike is always left out.
 - When YouTube states the audio language, that decides. Otherwise the title and description must read as English.
 - It picks a random creator, then one of their videos, and avoids creators you just heard. You never get a video you already rated.
 - About 1 time in 7, NEXT serves a video another player already rated, so the shared list grows.
 - If a video still won't play, the site skips it and finds another.
 
-**Daily limit.** YouTube's default quota allows roughly 100 searches a day, shared by all visitors. After that, NEXT uses videos that earlier live searches found in the last 30 days, until the quota resets. You can ask Google for more in Cloud Console.
+**Daily limit.** YouTube's default quota allows roughly 100 searches a day, shared by all visitors. When it's used up, the site keeps playing earlier finds and checks again once an hour. The quota resets at midnight Pacific time. You can ask Google for more in Cloud Console.
 
 ## One vote each
 
